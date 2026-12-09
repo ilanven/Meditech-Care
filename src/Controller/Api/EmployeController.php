@@ -6,6 +6,7 @@ namespace App\Controller\Api;
 
 use App\Dto\Employe\CreateEmployeInput;
 use App\Dto\Employe\EmployeOutput;
+use App\Dto\Employe\PatchEmployeInput;
 use App\Entity\Employe;
 use App\Repository\EmployeRepository;
 use Doctrine\ORM\EntityManagerInterface;
@@ -16,6 +17,7 @@ use Symfony\Component\Routing\Attribute\Route;
 use OpenApi\Attributes as OA;
 use OpenApi\Attributes\JsonContent;
 use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
 use Symfony\Component\Serializer\SerializerInterface;
 use Symfony\Component\Serializer\Exception\ExceptionInterface as SerializerExceptionInterface;
 use Symfony\Component\Validator\Validator\ValidatorInterface;
@@ -53,9 +55,9 @@ final class EmployeController extends AbstractController
             ),
         ],
     )]
-    public function index(EmployeRepository $employerRepository): JsonResponse
+    public function index(EmployeRepository $employeRepository): JsonResponse
     {
-        $employes = $employerRepository->findBy([], ['nom' => 'ASC']);
+        $employes = $employeRepository->findBy([], ['nom' => 'ASC']);
         return $this->json(['success' => true, 'data' => array_map(EmployeOutput::fromEntity(...), $employes)]);
     }
 
@@ -71,7 +73,7 @@ final class EmployeController extends AbstractController
             new OA\Response(response: 422, description: 'Contraintes Assert sur les champs violées ou champs inconnus'),
         ],
     )]
-    public function create(EmployeRepository $employerRepository, Request $request, SerializerInterface $serializer, ValidatorInterface $validator, EntityManagerInterface $em): JsonResponse
+    public function create(EmployeRepository $employeRepository, Request $request, SerializerInterface $serializer, ValidatorInterface $validator, EntityManagerInterface $em, UserPasswordHasherInterface $passwordHasher): JsonResponse
     {
         # Transformer le contenu du JSON de la requête en une instance de CreateEmployeInput
         try {
@@ -90,7 +92,7 @@ final class EmployeController extends AbstractController
         }
 
         # Vérifier qu'il n'y ait pas déjà l'email utilisé
-        $existingEmploye = $employerRepository->findOneBy(['email' => $input->email]);
+        $existingEmploye = $employeRepository->findOneBy(['email' => $input->email]);
 
         if ($existingEmploye !== null) {
             return $this->json([
@@ -105,7 +107,7 @@ final class EmployeController extends AbstractController
             ->setTelephone($input->telephone)
             ->setEmail($input->email)
             ->setPoste($input->poste)
-            ->setPassword($input->password)
+            ->setPassword( $passwordHasher->hashPassword($employe, $input->password)),
             ->setActif($input->actif);
         try {
             $em->persist($employe);
@@ -153,5 +155,96 @@ final class EmployeController extends AbstractController
             return $this->json(['success' => false, 'message' => 'Employé introuvable via l\'id : ' . $id . '.'], 404);
         }
         return $this->json(['success' => true, 'data' => EmployeOutput::fromEntity($employe)]);
+    }
+
+    #[Route('/{id}', name: 'patch', requirements: ['id' => '\d+'], methods: ['PATCH'])]
+    #[OA\Patch(
+        summary: 'Modifier partiellement un employé',
+        description: 'Envoyer un objet JSON contenant seulement les champs à changer.',
+        tags: ['Employes'],
+        parameters: [new OA\Parameter(
+            name: 'id',
+            in: 'path',
+            required: true,
+            description: 'Identifiant de l\'employe à modifier.',
+            schema: new OA\Schema(type: 'integer', minimum: 1),
+            example: 1,
+        )],
+        requestBody: new OA\RequestBody(
+            required: true,
+            description: 'Exemple : changer uniquement le téléphone.',
+            content: new OA\JsonContent(ref: new Model(type: PatchEmployeInput::class), example: ['telephone' => '0601234567']),
+        ),
+        responses: [],
+    )]
+    public function patch(int $id, Request $request, EmployeRepository $employeRepository, SerializerInterface $serializer, ValidatorInterface $validator, UserPasswordHasherInterface $passwordHasher): JsonResponse
+    {
+        # Vérifier le payload d'entrée
+        # Transformer le contenu du JSON de la requête en une instance de PatchEmployeInput.
+        # Les champs non présents dans le payload (donc à ne pas modifier) valent null dans l'instance de PatchEmployeInput
+        try {
+            $input = $serializer->deserialize($request->getContent(), PatchEmployeInput::class, 'json');
+        } catch (SerializerExceptionInterface | \TypeError | \ValueError) {
+            return $this->json(['success' => false, 'message' => 'Le payload n\'est pas valide (Types ou valeurs des champs)'], 400);
+        }
+        # Vérifier la validité des données via les assert de PatchEmployeInput
+        $violations = $validator->validate($input);
+        if (count($violations) > 0) {
+            $details = [];
+            foreach ($violations as $violation) {
+                $details[] = ['field' => $violation->getPropertyPath(), 'message' => $violation->getMessage()];
+            }
+            return $this->json(['success' => false, 'message' => 'Le payload ne respecte pas les contraintes', 'details' => $details], 422);
+        }
+
+        # Si modification d'email, vérifier que le nouvel email ne soit pas déjà utilisé
+        if ($input?->email) {
+            $existingEmploye = $employeRepository->findOneBy(['email' => $input->email]);
+            if ($existingEmploye !== null) {
+                return $this->json([
+                    'success' => false,
+                    'message' => 'Cet email est déjà utilisé.',
+                ], 409);
+            }
+        }
+
+        # Récupérer l'employé concerné via son id
+        $employe = $employeRepository->find($id);
+        if ($employe === null) {
+            return $this->json(['success' => false, 'message' => 'Employé introuvable via l\'id : ' . $id . '.'], 404);
+        }
+
+        # Remplacer les champs spécifiés par leur valeur, déjà validée
+        if ($input->nom !== null) {
+            $employe->setNom($input->nom);
+        }
+
+        if ($input->prenom !== null) {
+            $employe->setPrenom($input->prenom);
+        }
+
+        if ($input->telephone !== null) {
+            $employe->setTelephone($input->telephone);
+        }
+
+        if ($input->email !== null) {
+            $employe->setEmail($input->email);
+        }
+
+        if ($input->poste !== null) {
+            $employe->setPoste($input->poste);
+        }
+
+        if ($input->actif !== null) {
+            $employe->setActif($input->actif);
+        }
+
+        if ($input->password !== null) {
+            $employe->setPassword(
+                $passwordHasher->hashPassword($employe, $input->password),
+            );
+        }
+
+        return $this->json(['success' => true, 'message' => 'Création réussie !', 'employé créé' => EmployeOutput::fromEntity($employe)], 201);
     }
 }
