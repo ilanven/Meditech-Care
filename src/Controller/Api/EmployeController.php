@@ -19,31 +19,36 @@ use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\Serializer\SerializerInterface;
 use Symfony\Component\Serializer\Exception\ExceptionInterface as SerializerExceptionInterface;
 use Symfony\Component\Validator\Validator\ValidatorInterface;
+use Symfony\Component\Validator\Validator\VlidatorInterface;
 
 #[Route('/api/employe', name: 'api_employe', format: 'json')]
 final class EmployeController extends AbstractController
 {
     #[Route('', name: 'index', methods: ['GET'])]
     #[OA\Get(
-        summary: 'Lister les employés en poste (actifs)',
-        description: 'Retourner tous les employés actifs, triés par nom croissant.',
+        summary: 'Lister tous les employés',
+        description: 'Retourner tous les employés, triés par nom croissant.',
         tags: ['Employes'],
         responses: [
             new OA\Response(
                 response: 200,
-                description: 'Tableau JSON de EmployeOutput, éventuellement vide (si aucun employé d\'enregistré).',
+                description: 'Tableau contenant les détails de chaque employé, éventuellement vide (si aucun employé d\'enregistré).',
                 content: new OA\JsonContent(
-                    type: 'array',
-                    items: new OA\Items(ref: new Model(type: EmployeOutput::class)),
-                    example: [[
-                        'id' => 1,
-                        'nom' => 'DUPONT',
-                        'prenom' => 'Jean',
-                        'telephone' => '0612345678',
-                        'email' => 'jean.dupont@email.com',
-                        'poste' => 'Technicien',
-                        'actif' => true,
-                    ]],
+                    type: 'object',
+                    properties: [
+                        new OA\Property(
+                            property: 'success',
+                            type: 'boolean',
+                            example: true,
+                        ),
+                        new OA\Property(
+                            property: 'data',
+                            type: 'array',
+                            items: new OA\Items(
+                                ref: new Model(type: EmployeOutput::class),
+                            ),
+                        ),
+                    ],
                 ),
             ),
         ],
@@ -51,7 +56,7 @@ final class EmployeController extends AbstractController
     public function index(EmployeRepository $employerRepository): JsonResponse
     {
         $employes = $employerRepository->findBy([], ['nom' => 'ASC']);
-        return $this->json(array_map(EmployeOutput::fromEntity(...), $employes));
+        return $this->json(['success' => true, 'data' => array_map(EmployeOutput::fromEntity(...), $employes)]);
     }
 
 
@@ -109,5 +114,44 @@ final class EmployeController extends AbstractController
             return $this->json(['success' => false, 'message' => 'Problème lors de la création.'], 500);
         }
         return $this->json(['success' => true, 'message' => 'Création réussie !', 'employé créé' => EmployeOutput::fromEntity($employe)], 201);
+    }
+
+    #[Route('/{id}', name: 'show', requirements: ['id' => '\d+'], methods: ['GET'])]
+    #[OA\Get(
+        summary: 'Renvoie les détails d\'un employé',
+        description: "Renvoie les détails d\'un employé s'il existe",
+        tags: ['Employes'],
+        responses: [
+            new OA\Response(
+                response: 200,
+                description: 'JSON de EmployeOutput',
+                content: new OA\JsonContent(
+                    type: 'object',
+                    properties: [
+                        new OA\Property(
+                            property: 'success',
+                            type: 'boolean',
+                            example: true,
+                        ),
+                        new OA\Property(
+                            property: 'data',
+                            ref: new Model(type: EmployeOutput::class),
+                        )
+                    ]
+                )
+            ),
+            new OA\Response(
+                response: 404,
+                description: "Employé introuvable."
+            )
+        ],
+    )]
+    public function show(EmployeRepository $employeRepository, int $id): JsonResponse
+    {
+        $employe = $employeRepository->find($id);
+        if ($employe === null) {
+            return $this->json(['success' => false, 'message' => 'Employé introuvable via l\'id : ' . $id . '.'], 404);
+        }
+        return $this->json(['success' => true, 'data' => EmployeOutput::fromEntity($employe)]);
     }
 }
