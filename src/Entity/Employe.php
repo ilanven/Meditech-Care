@@ -31,7 +31,7 @@ class Employe implements UserInterface, PasswordAuthenticatedUserInterface
     /**
      * @var string The hashed password
      */
-    #[ORM\Column]
+    #[ORM\Column(length: 40)]
     private ?string $password = null;
 
     #[ORM\Column(length: 255)]

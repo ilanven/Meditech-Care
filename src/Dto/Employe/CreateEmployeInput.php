@@ -10,8 +10,8 @@ use Symfony\Component\Validator\Constraints as Assert;
 
 /** Contrat d'entrée de POST */
 #[OA\Schema(
-    description: 'Création d’un employé. Tous les champs sont obligatoires, sauf $poste qui vaut Technicien et $actif qui vaut true si absents. $id est généré automatiquement',
-    required: ['nom', 'prenom', 'telephone', 'email', 'poste'],
+    description: 'Création d\'un employé. Tous les champs sont obligatoires, sauf $poste qui vaut Technicien et $actif qui vaut true si absents. $id est généré automatiquement',
+    required: ['nom', 'prenom', 'telephone', 'email', 'poste', 'password'],
 )]
 final class CreateEmployeInput
 {
@@ -39,9 +39,15 @@ final class CreateEmployeInput
     #[OA\Property(
         type: 'string',
         enum: Poste::class,
-        example: 'Technicien'
+        example: Poste::Technicien
     )]
     public ?Poste $poste = Poste::Technicien;
+
+    # TODO : Appliquer une politique de mot de passe plus robuste et précise
+    #[Assert\NotBlank(message: "Le mot de passe est obligatoire")]
+    #[Assert\Length(min: 12, max: 40)]
+    #[OA\Property(type: 'string', minLength: 12, maxLength: 40, example: 'MotDePasse123')]
+    public string $password = '';
 
     #[OA\Property(type: 'boolean', default: true, example: true)]
     public bool $actif = true;

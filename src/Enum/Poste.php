@@ -4,6 +4,6 @@ namespace App\Enum;
 
 enum Poste: string
 {
-    case Technicien = 'technicien';
-    case Administrateur = 'administrateur';
+    case Technicien = 'Technicien';
+    case Administrateur = 'Administrateur';
 }

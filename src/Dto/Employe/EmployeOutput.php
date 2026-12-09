@@ -9,7 +9,7 @@ use OpenApi\Attributes as OA;
 use App\Enum\Poste;
 
 /** DTO de sortie : la forme JSON ne dépend plus directement de l'entité Doctrine. */
-#[OA\Schema(description: 'Représentation publique d’un employe', required: ['id', 'nom', 'prenom', 'telephone', 'email', 'poste','actif'])]
+#[OA\Schema(description: 'Représentation publique d’un employe', required: ['id', 'nom', 'prenom', 'telephone', 'email', 'poste', 'actif'])]
 final readonly class EmployeOutput
 {
     public function __construct(
@@ -27,10 +27,10 @@ final readonly class EmployeOutput
     {
         $id = $employe->getId();
         $nom = $employe->getNom();
-        $prenom= $employe->getPrenom();
+        $prenom = $employe->getPrenom();
         $telephone = $employe->getTelephone();
         $email = $employe->getEmail();
-        $poste = $employe->getPoste()->value;
+        $poste = $employe->getPoste()?->value;
         $actif = $employe->isActif();
 
         // Doctrine déclare ces propriétés nullable durant la vie d'une entité

@@ -6,17 +6,18 @@ namespace App\Controller\Api;
 
 use App\Dto\Employe\CreateEmployeInput;
 use App\Dto\Employe\EmployeOutput;
-use App\Dto\Product\ProductOutput;
 use App\Entity\Employe;
 use App\Repository\EmployeRepository;
-use Doctrine\ORM\EntityManager;
+use Doctrine\ORM\EntityManagerInterface;
 use Nelmio\ApiDocBundle\Attribute\Model;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\Routing\Attribute\Route;
 use OpenApi\Attributes as OA;
+use OpenApi\Attributes\JsonContent;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\Serializer\SerializerInterface;
+use Symfony\Component\Serializer\Exception\ExceptionInterface as SerializerExceptionInterface;
 use Symfony\Component\Validator\Validator\ValidatorInterface;
 
 #[Route('/api/employe', name: 'api_employe', format: 'json')]
@@ -53,12 +54,26 @@ final class EmployeController extends AbstractController
         return $this->json(array_map(EmployeOutput::fromEntity(...), $employes));
     }
 
+
     #[Route('', name: 'create', methods: ['POST'])]
-    public function create(EmployeRepository $employerRepository, Request $request, SerializerInterface $serializer, ValidatorInterface $validator, EntityManager $em): JsonResponse
+    #[OA\Post(
+        summary: "Création d'un nouvel employé",
+        tags: ['Employes'],
+        requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(ref: new Model(type: CreateEmployeInput::class))),
+        responses: [
+            new OA\Response(response: 201, description: 'Employé créé après validation', content: new OA\JsonContent(ref: new Model(type: EmployeOutput::class))),
+            new OA\Response(response: 400, description: 'JSON invalide ou types impossibles à convertir'),
+            new OA\Response(response: 422, description: 'Contraintes Assert sur les champs violées ou champs inconnus'),
+        ],
+    )]
+    public function create(EmployeRepository $employerRepository, Request $request, SerializerInterface $serializer, ValidatorInterface $validator, EntityManagerInterface $em): JsonResponse
     {
         # Transformer le contenu du JSON de la requête en une instance de CreateEmployeInput
-        $input = $serializer->deserialize($request->getContent(), CreateEmployeInput::class, 'json');
-
+        try {
+            $input = $serializer->deserialize($request->getContent(), CreateEmployeInput::class, 'json');
+        } catch (SerializerExceptionInterface | \TypeError | \ValueError) {
+            return $this->json(['success' => false, 'message' => 'Le payload n\'est pas valide (Types ou valeurs des champs)'], 400);
+        }
         # Vérifier la validité des données via les assert de CreateEmployeInput
         $violations = $validator->validate($input);
         if (count($violations) > 0) {
@@ -68,16 +83,31 @@ final class EmployeController extends AbstractController
             }
             return $this->json(['success' => false, 'message' => 'Le payload ne respecte pas les contraintes', 'details' => $details], 422);
         }
+
+        # Vérifier qu'il n'y ait pas déjà l'email utilisé
+        $existingEmploye = $employerRepository->findOneBy(['email' => $input->email]);
+
+        if ($existingEmploye !== null) {
+            return $this->json([
+                'success' => false,
+                'message' => 'Cet email est déjà utilisé.',
+            ], 409);
+        }
+        # TODO : gérer la création sans mdp ou avec un mdp par défaut à modifier à la première connexion
         $employe = (new Employe())
             ->setNom($input->nom)
             ->setPrenom($input->prenom)
             ->setTelephone($input->telephone)
             ->setEmail($input->email)
             ->setPoste($input->poste)
+            ->setPassword($input->password)
             ->setActif($input->actif);
-
-        $em->persist($employe);
-        $em->flush();
+        try {
+            $em->persist($employe);
+            $em->flush();
+        } catch (\Throwable $e) {
+            return $this->json(['success' => false, 'message' => 'Problème lors de la création.'], 500);
+        }
         return $this->json(['success' => true, 'message' => 'Création réussie !', 'employé créé' => EmployeOutput::fromEntity($employe)], 201);
     }
 }
